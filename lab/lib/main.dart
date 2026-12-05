@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:provider/provider.dart';
 
-// 1. Mô hình dữ liệu Bài viết (Post) ánh xạ từ JSON
+// 1. Mô hình dữ liệu Bài viết (OOP + Factory JSON)
 class BaiViet {
   final int id;
   final String title;
@@ -19,7 +20,32 @@ class BaiViet {
   }
 }
 
-void main() => runApp(const MyApp());
+// 2. Quản lý danh sách bài viết Đã lưu bằng Provider
+class BookmarkProvider extends ChangeNotifier {
+  final List<BaiViet> _daLuu = [];
+
+  List<BaiViet> get daLuu => _daLuu;
+
+  bool kiemTraDaLuu(int id) => _daLuu.any((bv) => bv.id == id);
+
+  void toggleLuu(BaiViet baiViet) {
+    if (kiemTraDaLuu(baiViet.id)) {
+      _daLuu.removeWhere((bv) => bv.id == baiViet.id);
+    } else {
+      _daLuu.add(baiViet);
+    }
+    notifyListeners();
+  }
+}
+
+void main() {
+  runApp(
+    ChangeNotifierProvider(
+      create: (_) => BookmarkProvider(),
+      child: const MyApp(),
+    ),
+  );
+}
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
@@ -27,64 +53,75 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'REST API - Lab 9',
-      theme: ThemeData(primarySwatch: Colors.indigo),
-      home: const TrangDanhSachBaiViet(),
+      title: 'Ung dung Tin Tuc - Lab 10',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
+        useMaterial3: true,
+      ),
+      home: const TrangChuTinTuc(),
     );
   }
 }
 
-class TrangDanhSachBaiViet extends StatefulWidget {
-  const TrangDanhSachBaiViet({super.key});
+// 3. Màn hình 1: Bảng tin từ REST API
+class TrangChuTinTuc extends StatefulWidget {
+  const TrangChuTinTuc({super.key});
 
   @override
-  State<TrangDanhSachBaiViet> createState() => _TrangDanhSachBaiVietState();
+  State<TrangChuTinTuc> createState() => _TrangChuTinTucState();
 }
 
-class _TrangDanhSachBaiVietState extends State<TrangDanhSachBaiViet> {
-  late Future<List<BaiViet>> _futureBaiViet;
+class _TrangChuTinTucState extends State<TrangChuTinTuc> {
+  late Future<List<BaiViet>> _futureTinTuc;
 
   @override
   void initState() {
     super.initState();
-    _futureBaiViet = taiDanhSachBaiViet();
+    _futureTinTuc = taiTinTuc();
   }
 
-  // 2. Hàm gọi REST API bất đồng bộ bằng gói http
-  Future<List<BaiViet>> taiDanhSachBaiViet() async {
-    final url = Uri.parse('https://jsonplaceholder.typicode.com/posts?_limit=15');
-    final response = await http.get(url);
-
-    if (response.statusCode == 200) {
-      final List<dynamic> duLieuJson = jsonDecode(response.body);
-      return duLieuJson.map((item) => BaiViet.fromJson(item)).toList();
-    } else {
-      throw Exception('Loi may chu: ${response.statusCode}');
+  Future<List<BaiViet>> taiTinTuc() async {
+    final url = Uri.parse('https://jsonplaceholder.typicode.com/posts?_limit=20');
+    final res = await http.get(url);
+    if (res.statusCode == 200) {
+      final List<dynamic> list = jsonDecode(res.body);
+      return list.map((e) => BaiViet.fromJson(e)).toList();
     }
-  }
-
-  void _taiLai() {
-    setState(() {
-      _futureBaiViet = taiDanhSachBaiViet();
-    });
+    throw Exception('Khong the tai du lieu (${res.statusCode})');
   }
 
   @override
   Widget build(BuildContext context) {
+    final bookmark = context.watch<BookmarkProvider>();
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Tin tuc tu API (Lab 9)'),
+        title: const Text('Bang Tin Tong Hop'),
+        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
-            tooltip: 'Tai lai du lieu',
-            onPressed: _taiLai,
+            tooltip: 'Tai lai',
+            onPressed: () => setState(() => _futureTinTuc = taiTinTuc()),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: ActionChip(
+              avatar: const Icon(Icons.bookmark, size: 18),
+              label: Text('Da luu (${bookmark.daLuu.length})'),
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ManHinhDaLuu()),
+                );
+              },
+            ),
           ),
         ],
       ),
-      // 3. FutureBuilder tự động xử lý 3 trạng thái: Đang tải / Lỗi / Có dữ liệu
       body: FutureBuilder<List<BaiViet>>(
-        future: _futureBaiViet,
+        future: _futureTinTuc,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
@@ -94,36 +131,146 @@ class _TrangDanhSachBaiVietState extends State<TrangDanhSachBaiViet> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text('Khong the tai du lieu:\n${snapshot.error}', textAlign: TextAlign.center),
+                  Text('Loi: ${snapshot.error}'),
                   const SizedBox(height: 12),
-                  ElevatedButton(onPressed: _taiLai, child: const Text('Thu lai')),
+                  ElevatedButton(
+                    onPressed: () => setState(() => _futureTinTuc = taiTinTuc()),
+                    child: const Text('Thu lai'),
+                  ),
                 ],
               ),
             );
           }
 
-          final dsBaiViet = snapshot.data ?? [];
-          return ListView.separated(
-            itemCount: dsBaiViet.length,
-            separatorBuilder: (_, __) => const Divider(height: 1),
+          final ds = snapshot.data ?? [];
+          return ListView.builder(
+            padding: const EdgeInsets.all(8),
+            itemCount: ds.length,
             itemBuilder: (context, index) {
-              final bv = dsBaiViet[index];
-              return ListTile(
-                leading: CircleAvatar(child: Text('${bv.id}')),
-                title: Text(
-                  bv.title,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text(
-                  bv.body,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+              final bv = ds[index];
+              final daLuu = bookmark.kiemTraDaLuu(bv.id);
+
+              return Card(
+                margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                child: ListTile(
+                  leading: CircleAvatar(child: Text('${bv.id}')),
+                  title: Text(
+                    bv.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text(
+                    bv.body,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: IconButton(
+                    icon: Icon(
+                      daLuu ? Icons.bookmark : Icons.bookmark_border,
+                      color: daLuu ? Colors.indigo : null,
+                    ),
+                    onPressed: () => context.read<BookmarkProvider>().toggleLuu(bv),
+                  ),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ManHinhChiTiet(baiViet: bv),
+                      ),
+                    );
+                  },
                 ),
               );
             },
           );
         },
       ),
+    );
+  }
+}
+
+// 4. Màn hình 2: Chi tiết bài viết
+class ManHinhChiTiet extends StatelessWidget {
+  final BaiViet baiViet;
+  const ManHinhChiTiet({super.key, required this.baiViet});
+
+  @override
+  Widget build(BuildContext context) {
+    final bookmark = context.watch<BookmarkProvider>();
+    final daLuu = bookmark.kiemTraDaLuu(baiViet.id);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Bai viet #${baiViet.id}'),
+        actions: [
+          IconButton(
+            icon: Icon(daLuu ? Icons.bookmark : Icons.bookmark_border),
+            onPressed: () => context.read<BookmarkProvider>().toggleLuu(baiViet),
+          ),
+        ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              baiViet.title.toUpperCase(),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+            const Divider(height: 24),
+            Text(
+              baiViet.body,
+              style: const TextStyle(fontSize: 16, height: 1.6),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// 5. Màn hình 3: Danh sách bài viết đã lưu
+class ManHinhDaLuu extends StatelessWidget {
+  const ManHinhDaLuu({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final dsDaLuu = context.watch<BookmarkProvider>().daLuu;
+
+    return Scaffold(
+      appBar: AppBar(title: Text('Danh sach da luu (${dsDaLuu.length})')),
+      body: dsDaLuu.isEmpty
+          ? const Center(child: Text('Ban chua luu bai viet nao.'))
+          : ListView.builder(
+              padding: const EdgeInsets.all(8),
+              itemCount: dsDaLuu.length,
+              itemBuilder: (context, index) {
+                final bv = dsDaLuu[index];
+                return Card(
+                  child: ListTile(
+                    title: Text(
+                      bv.title,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: Text(bv.body, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      onPressed: () => context.read<BookmarkProvider>().toggleLuu(bv),
+                    ),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ManHinhChiTiet(baiViet: bv),
+                        ),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
     );
   }
 }

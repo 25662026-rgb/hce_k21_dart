@@ -1,48 +1,25 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:http/http.dart' as http;
 
-// 1. Mô hình dữ liệu công việc
-class CongViec {
-  String tieuDe;
-  bool hoanThanh;
-  CongViec(this.tieuDe, {this.hoanThanh = false});
-}
+// 1. Mô hình dữ liệu Bài viết (Post) ánh xạ từ JSON
+class BaiViet {
+  final int id;
+  final String title;
+  final String body;
 
-// 2. Lớp quản lý trạng thái tập trung bằng ChangeNotifier
-class TodoProvider extends ChangeNotifier {
-  final List<CongViec> _ds = [
-    CongViec('Hoc quan ly trang thai Provider'),
-    CongViec('Thuc hanh chuyen man hinh Navigator'),
-  ];
+  BaiViet({required this.id, required this.title, required this.body});
 
-  List<CongViec> get ds => _ds;
-  int get soHoanThanh => _ds.where((e) => e.hoanThanh).length;
-
-  void them(String tieuDe) {
-    if (tieuDe.trim().isEmpty) return;
-    _ds.add(CongViec(tieuDe.trim()));
-    notifyListeners();
-  }
-
-  void toggle(int index) {
-    _ds[index].hoanThanh = !_ds[index].hoanThanh;
-    notifyListeners();
-  }
-
-  void xoa(int index) {
-    _ds.removeAt(index);
-    notifyListeners();
+  factory BaiViet.fromJson(Map<String, dynamic> json) {
+    return BaiViet(
+      id: json['id'] as int,
+      title: json['title'] as String,
+      body: json['body'] as String,
+    );
   }
 }
 
-void main() {
-  runApp(
-    ChangeNotifierProvider(
-      create: (_) => TodoProvider(),
-      child: const MyApp(),
-    ),
-  );
-}
+void main() => runApp(const MyApp());
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
@@ -50,111 +27,102 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Todo Provider - Lab 8',
+      title: 'REST API - Lab 9',
       theme: ThemeData(primarySwatch: Colors.indigo),
-      home: const TrangChinhTodo(),
+      home: const TrangDanhSachBaiViet(),
     );
   }
 }
 
-// 3. Màn hình chính hiển thị danh sách và thống kê số lượng hoàn thành
-class TrangChinhTodo extends StatelessWidget {
-  const TrangChinhTodo({super.key});
+class TrangDanhSachBaiViet extends StatefulWidget {
+  const TrangDanhSachBaiViet({super.key});
+
+  @override
+  State<TrangDanhSachBaiViet> createState() => _TrangDanhSachBaiVietState();
+}
+
+class _TrangDanhSachBaiVietState extends State<TrangDanhSachBaiViet> {
+  late Future<List<BaiViet>> _futureBaiViet;
+
+  @override
+  void initState() {
+    super.initState();
+    _futureBaiViet = taiDanhSachBaiViet();
+  }
+
+  // 2. Hàm gọi REST API bất đồng bộ bằng gói http
+  Future<List<BaiViet>> taiDanhSachBaiViet() async {
+    final url = Uri.parse('https://jsonplaceholder.typicode.com/posts?_limit=15');
+    final response = await http.get(url);
+
+    if (response.statusCode == 200) {
+      final List<dynamic> duLieuJson = jsonDecode(response.body);
+      return duLieuJson.map((item) => BaiViet.fromJson(item)).toList();
+    } else {
+      throw Exception('Loi may chu: ${response.statusCode}');
+    }
+  }
+
+  void _taiLai() {
+    setState(() {
+      _futureBaiViet = taiDanhSachBaiViet();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final todo = context.watch<TodoProvider>();
-
     return Scaffold(
       appBar: AppBar(
-        title: Text('Cong viec (${todo.soHoanThanh}/${todo.ds.length})'),
+        title: const Text('Tin tuc tu API (Lab 9)'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Tai lai du lieu',
+            onPressed: _taiLai,
+          ),
+        ],
       ),
-      body: todo.ds.isEmpty
-          ? const Center(child: Text('Chua co cong viec nao. Bam dau + de them!'))
-          : ListView.builder(
-              itemCount: todo.ds.length,
-              itemBuilder: (context, index) {
-                final cv = todo.ds[index];
-                return ListTile(
-                  leading: Checkbox(
-                    value: cv.hoanThanh,
-                    onChanged: (_) => context.read<TodoProvider>().toggle(index),
-                  ),
-                  title: Text(
-                    cv.tieuDe,
-                    style: TextStyle(
-                      decoration: cv.hoanThanh
-                          ? TextDecoration.lineThrough
-                          : TextDecoration.none,
-                      color: cv.hoanThanh ? Colors.grey : Colors.black,
-                    ),
-                  ),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete, color: Colors.red),
-                    onPressed: () => context.read<TodoProvider>().xoa(index),
-                  ),
-                );
-              },
-            ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          // Chuyển sang màn hình Thêm công việc bằng Navigator.push
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const ManHinhThemCongViec()),
+      // 3. FutureBuilder tự động xử lý 3 trạng thái: Đang tải / Lỗi / Có dữ liệu
+      body: FutureBuilder<List<BaiViet>>(
+        future: _futureBaiViet,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text('Khong the tai du lieu:\n${snapshot.error}', textAlign: TextAlign.center),
+                  const SizedBox(height: 12),
+                  ElevatedButton(onPressed: _taiLai, child: const Text('Thu lai')),
+                ],
+              ),
+            );
+          }
+
+          final dsBaiViet = snapshot.data ?? [];
+          return ListView.separated(
+            itemCount: dsBaiViet.length,
+            separatorBuilder: (_, __) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              final bv = dsBaiViet[index];
+              return ListTile(
+                leading: CircleAvatar(child: Text('${bv.id}')),
+                title: Text(
+                  bv.title,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: Text(
+                  bv.body,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              );
+            },
           );
         },
-        child: const Icon(Icons.add),
-      ),
-    );
-  }
-}
-
-// 4. Màn hình thứ hai để nhập công việc mới
-class ManHinhThemCongViec extends StatefulWidget {
-  const ManHinhThemCongViec({super.key});
-
-  @override
-  State<ManHinhThemCongViec> createState() => _ManHinhThemCongViecState();
-}
-
-class _ManHinhThemCongViecState extends State<ManHinhThemCongViec> {
-  final TextEditingController _controller = TextEditingController();
-
-  void _luuVaQuayLai() {
-    if (_controller.text.trim().isEmpty) return;
-    context.read<TodoProvider>().them(_controller.text);
-    Navigator.pop(context); // Quay lại màn hình chính
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Them cong viec moi')),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            TextField(
-              controller: _controller,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Ten cong viec',
-                border: OutlineInputBorder(),
-              ),
-              onSubmitted: (_) => _luuVaQuayLai(),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: _luuVaQuayLai,
-                icon: const Icon(Icons.save),
-                label: const Text('Luu cong viec'),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
